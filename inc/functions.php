@@ -285,7 +285,8 @@ function file_merger($arrFile,$out,$cache=false) {
             $str .= "\n" . $_str;
 		}
 		
-		$tmp = $dir. 'tmp';
+		// 每个进程独立临时文件：共用 tmp 时，并发渲染会让 CSS 合并到一半被 JS 覆盖
+		$tmp = $dir . 'tmp.' . getmypid() . '.' . substr(md5($out), 0, 8);
 		if( !file_exists($dir) ) mkdir($dir,0755,true);
 
 		if( !isset(mPHP::$CFG['yuicompressor']) ) {
@@ -299,7 +300,7 @@ function file_merger($arrFile,$out,$cache=false) {
 			//文档地址：http://yui.github.io/yuicompressor/
             // 改用 uglifyjs 压缩 JS
 			$tmp_arg = escapeshellarg($tmp);
-			$out_arg = escapeshellarg($out);
+			$out_arg = escapeshellarg($out . '.part' . getmypid());
 			if( $type == 'js' ) {
 				// $exec = "java -jar " . mPHP::$CFG['yuicompressor'] . " --type js --charset utf-8 $tmp -o $out";//压缩JS
                 $exec = "uglifyjs {$tmp_arg} -c -m  -o {$out_arg} 2>&1";
@@ -309,6 +310,13 @@ function file_merger($arrFile,$out,$cache=false) {
                 $exec = "uglifycss {$tmp_arg} --output {$out_arg} 2>&1";
 			}
 			exec($exec,$output) ;
+            // 压缩失败时退回未压缩内容，避免线上拿到空/旧文件
+            if( is_file($out . '.part' . getmypid()) ) {
+                @rename($out . '.part' . getmypid(), $out);
+            } else {
+                file_put_contents($out, $str);
+            }
+            @unlink($tmp);
             if( isset($output[0]) ) {
                 // mPHP::log('ERROR',json_encode($output,JSON_UNESCAPED_UNICODE));
                 mPHP::log('INFO',print_r($output,true));
@@ -328,7 +336,9 @@ function file_merger($arrFile,$out,$cache=false) {
 			$str = preg_replace( '#[\t]+#',' ', $str );//tab替换成空格
             $str = preg_replace( '#[\n\r]{2,}#',"\n", $str );//多个回车合并为一个
 			$str = preg_replace( '#\s{2,}#',' ', $str );//两个以上空格合并为一个
-			file_put_contents($out,$str);
+			file_put_contents($tmp, $str);
+			@rename($tmp, $out);
+			@unlink($tmp);
 		}
 	}
 	
