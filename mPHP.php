@@ -538,35 +538,26 @@ class db {
 	替换<!--#标签为<?php
 */
 class view {
-	public $is_cache = false;
 	public $includeCount = 0;
 	public $includeMs = 0.0;
-	public $is_merger = false;
 	public $is_mini_html = false;
 
     public $data = [];
 
-	//加载xxx.tpl.html模版文件
-	//$tpl:模版文件
-	//$file:根据模版生成的静态文件
-	//$dir:模版文件夹分支（默认为空）
-	//$time:静态文件缓存时间
-	public function loadTpl($tpl,$file = '', $time = 0) {
-		mPHP::inc( MPHP_PATH.'inc/functions.php' );//加载常用函数集
+	//加载xxx.tpl.html模版文件，渲染结果直接输出到当前输出缓冲
+	public function loadTpl($tpl) {
 		ob_start();
-		$arrData = $this->_include($tpl,$file);
-		ob_end_clean();
+		$this->_include($tpl);
+		$html = (string)ob_get_clean();
 
-		if(!mPHP::$debug) {
-			if( $this->is_merger ) $arrData['html'] = $this->merger($arrData['html']);
-			if( $this->is_mini_html ) $arrData['html'] = mini_html( $arrData['html'] );
-		}
+		// HTML 压缩只针对静态发布产物，由 staticPagePublisher 落盘前执行，动态响应保持原样
+		if( $this->is_mini_html && mPHP::$response ) mPHP::$response->minify = true;
 
 		if( class_exists('sqlProfiler', false) && sqlProfiler::enabled() ) {
 			sqlProfiler::emitHeaders();
-			$arrData['html'] .= sqlProfiler::debugHtml();
+			$html .= sqlProfiler::debugHtml();
 		}
-		echo $arrData['html'];
+		echo $html;
 	}
 	
 	//编译模版
@@ -578,105 +569,49 @@ class view {
 		return $str;
 	}
 	
-	//合并style、script
-	public function merger($str) {
-		$root = U();
-		$arrMergerCss = $arrMergerJs = array();
-		$script = "#<script.*src=['\"](((?!(http|https)://))[^'\"]+\.js)['\"].*></script>#";
-		$style	=  "#<link.*href=['\"](((?!(http|https)://))[^'\"]+\.css[^'\"]*)['\"].*>#";
-		preg_match_all($style,$str,$arrStyle);
-		$str = preg_replace($style,'',$str);
-		preg_match_all($script,$str,$arrScript);
-		$str = preg_replace($script,'',$str);
-		
-		foreach( $arrStyle[1] as &$row) {
-			if( substr($row,0,7) != 'http://' && substr($row,0,8) != 'https://' && substr($row,0,2) != '//' ) {
-				$row = strtr( $row,array($root=>'') );
-				$arrMergerCss[] = $row;
-			}
-		}
-		foreach( $arrScript[1] as &$row) {
-			if( substr($row,0,7) != 'http://' && substr($row,0,8) != 'https://' && substr($row,0,2) != '//' ) {
-				$row = strtr( $row,array($root=>'') );
-				$arrMergerJs[] = $row;
-			}
-		}
-		$css = file_merger($arrMergerCss,crc32(implode('',$arrMergerCss)).'.css');
-		$js = file_merger($arrMergerJs,crc32(implode('',$arrMergerJs)).'.js');
-        
-		$str = preg_replace('#<link\s*/>#', $css, $str,1);
-		$str = preg_replace('#<script\s*>\s*</script>#', $js, $str,1);
-		return $str;
-	}
-	
-	/*转换所有include语句
-	<?php include 'a' ?>
-	<?php include 'b' ?>
-	转成 
-	<?php include TPL_C_PATH.'a.tpl.php' ?>
-	<?php include TPL_C_PATH.'b.tpl.php' ?>
-	并编译生成
-	TPL_C_PATH.'a.tpl.php'文件
-	TPL_C_PATH.'b.tpl.php'文件
+	/*
+	渲染模版并输出到当前缓冲：源模板变更时自动重编译，
+	编译产物与源模板 mtime 同步，避免每次请求重复编译
 	*/
-	public function _include($tpl, $file = '') {
+	public function _include($tpl) {
 		$__t0 = microtime(true);
-		if( isset($this->data) && is_array($this->data) ) {
-			foreach($this->data as $key => $val) $$key = $val;
-		}
-
 		$tpl_file = TPL_PATH."{$tpl}.tpl.html";
+		if( !is_file($tpl_file) ) $tpl_file = TPL_MPHP_PATH."{$tpl}.tpl.html";
+		if( !is_file($tpl_file) ) {
+			mPHP::log('WARNING', "模版文件不存在：{$tpl}");
+			echo '模版文件不存在：' . htmlspecialchars($tpl, ENT_QUOTES, 'UTF-8');
+			return;
+		}
+
 		$tpl_c_file = TPL_C_PATH . "{$tpl}.tpl.php";
-		$tpl_exists = file_exists($tpl_file);
-		if( !$tpl_exists && file_exists(TPL_MPHP_PATH."{$tpl}.tpl.html") ) {
-			$tpl_file = TPL_MPHP_PATH."{$tpl}.tpl.html";
-			$tpl_exists = true;
+		if( !is_file($tpl_c_file) || filemtime($tpl_file) !== filemtime($tpl_c_file) ) {
+			$this->compileTpl($tpl_file, $tpl_c_file);
 		}
 
-		//判断是否需要重新编译模版
-		// 源模板不存在时也必须重编译：否则删掉/改名一个 tpl 后，旧编译产物会被一直复用
-		$needs_compile = !file_exists($tpl_c_file) || !$tpl_exists || ( filemtime($tpl_file) != filemtime($tpl_c_file) );
-		if( $needs_compile ) {
-			$flag = true;
-			//tpl模版 转译 php文件 并保存
-			if( $tpl_exists ) {
-				$html = file_get_contents($tpl_file);
-			} else {
-				$flag = false;
-				$title = '模版文件不存在';
-				$msg = "$tpl_file";
-				$tpl_file = TPL_MPHP_PATH."error.tpl.html";
-				$html = file_get_contents($tpl_file);
-			}
-			$html = '<?php if(!defined("INIT_MPHP"))return;?>' . $this->tplCompile($html);//替换标签
-			file_exists(dirname ($tpl_c_file)) or mkdir(dirname ($tpl_c_file),0755,true);
-			file_put_contents($tpl_c_file,$html);
-			if( $flag ) touch($tpl_c_file,filemtime($tpl_file));//编译文件与模版文件同步修改时间
-		}
-
-		//php文件 转译 静态html
-		ob_start();
+		extract($this->data, EXTR_SKIP);
 		include $tpl_c_file;
-		$html = ob_get_clean();
-		echo $html;
 
-		if($file == '') $file = CACHE_HTML_PATH . "{$tpl}.html";
-
-		$arrData['file'] = $file;
-		$arrData['html'] = $html;
 		$this->includeCount++;
 		$this->includeMs += (microtime(true) - $__t0) * 1000;
-		return $arrData;
 	}
-	
-	//应该优先使用路由缓存功能，方便，性能也更好
-	public function cache($file,$cacheTime) {
-		return false;// HTML 文件缓存已移除，缓存由 nginx/静态文件负责
-	}
-	
-	//清除所有静态Html
-	public static function clearCache() {
-		directoryModel::clearDir(CACHE_PATH);
+
+	//编译模版：先写临时文件再 rename，避免并发读到写了一半的编译产物
+	private function compileTpl($tpl_file, $tpl_c_file) {
+		$html = '<?php if(!defined("INIT_MPHP"))return;?>' . $this->tplCompile((string)file_get_contents($tpl_file));
+		$dir = dirname($tpl_c_file);
+		if( !is_dir($dir) ) @mkdir($dir, 0755, true);
+		$tmp = $tpl_c_file . '.' . getmypid() . '.tmp';
+		if( @file_put_contents($tmp, $html) !== false ) {
+			@touch($tmp, filemtime($tpl_file));
+			if( @rename($tmp, $tpl_c_file) ) {
+				if( function_exists('opcache_invalidate') ) @opcache_invalidate($tpl_c_file, true);
+				return;
+			}
+			@unlink($tmp);
+		}
+		@file_put_contents($tpl_c_file, $html);
+		@touch($tpl_c_file, filemtime($tpl_file));
+		if( function_exists('opcache_invalidate') ) @opcache_invalidate($tpl_c_file, true);
 	}
 }
 
@@ -713,9 +648,14 @@ class safe {
 	public static function getKey() {
 		$strKey = '';
 		$string = 'abcdefghijkmnpqrstuvwxyz2356789';
+		$max = strlen($string) - 1;
 		$i = 5;
 		while($i) {
-		$index = rand(0,29);
+			if( function_exists('random_int') ) {
+				$index = random_int(0, $max);
+			} else {
+				$index = mt_rand(0, $max);
+			}
 			$strKey .= $string[$index];
 			--$i;
 		}
@@ -724,7 +664,15 @@ class safe {
 	
 	//生成令牌
 	public static function getToken() {
-		return  md5(uniqid(rand(), true));
+		if( function_exists('random_bytes') ) {
+			return md5(random_bytes(32));
+		}
+		return md5(uniqid((string)mt_rand(), true));
+	}
+
+	//常量时间比较令牌：任一方为空或非字符串均视为不匹配
+	public static function equal($expected, $actual) {
+		return is_string($expected) && is_string($actual) && $expected !== '' && hash_equals($expected, $actual);
 	}
 	
 	//检测跳转域名是否正确
@@ -782,24 +730,28 @@ class mError {
 		mPHP::flushLogs();
     }
 
+	private static function esc($value) {
+		return htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+	}
+
 	private static function renderFatal($title, $errmsg, $errfile, $errline) {
 		if( self::$rendering ) return;
 		self::$rendering = true;
-		mPHP::status(500);//status() 定义在 mPHP 上，写成 self:: 会触发「未定义方法」二次致命错误
-		self::flushLogs();
+		mPHP::status(500);
+		mPHP::flushLogs();
 		// 致命错误发生在 shutdown / error handler 里，此路径必须直接 exit，不能再抛异常
 		if( mPHP::$debug ) {
-			$msg = "{$errmsg}<br>{$errfile}:{$errline}<br>request_id=" . mPHP::requestId();
+			$msg = self::esc($errmsg) . '<br>' . self::esc($errfile . ':' . $errline) . '<br>request_id=' . self::esc(mPHP::requestId());
 			try {
 				if( class_exists('view', false) && mPHP::$view ) {
-					self::$view->data['title'] = $title;
-					self::$view->data['msg']   = $msg;
-					self::$view->loadTpl('error');
+					mPHP::$view->data['title'] = $title;
+					mPHP::$view->data['msg']   = $msg;
+					mPHP::$view->loadTpl('error');
 				} else {
-					echo "{$title}: {$errmsg} in {$errfile}:{$errline} request_id=" . mPHP::requestId();
+					echo self::esc("{$title}: {$errmsg} in {$errfile}:{$errline} request_id=" . mPHP::requestId());
 				}
 			} catch (Throwable $e) {
-				echo "{$title}: {$errmsg} in {$errfile}:{$errline}";
+				echo self::esc("{$title}: {$errmsg} in {$errfile}:{$errline}");
 			}
 		}
 		exit;
@@ -818,7 +770,6 @@ class mError {
 			E_USER_ERROR => 'E_USER_ERROR',
 			E_USER_WARNING => 'E_USER_WARNING',
 			E_USER_NOTICE => 'E_USER_NOTICE',
-			E_STRICT => 'E_STRICT',
 			E_RECOVERABLE_ERROR => 'E_RECOVERABLE_ERROR',
 			E_DEPRECATED => 'E_DEPRECATED',
 			E_USER_DEPRECATED => 'E_USER_DEPRECATED',
@@ -829,7 +780,7 @@ class mError {
 	private static function level($errcode) {
 		$critical = array(E_ERROR,E_PARSE,E_CORE_ERROR,E_COMPILE_ERROR,E_USER_ERROR);
 		$warning = array(E_WARNING,E_CORE_WARNING,E_COMPILE_WARNING,E_USER_WARNING,E_RECOVERABLE_ERROR);
-		$notice = array(E_NOTICE,E_USER_NOTICE,E_STRICT,E_DEPRECATED,E_USER_DEPRECATED);
+		$notice = array(E_NOTICE,E_USER_NOTICE,E_DEPRECATED,E_USER_DEPRECATED);
 		if( in_array($errcode,$critical,true) ) return 'CRITICAL';
 		if( in_array($errcode,$warning,true) ) return 'WARNING';
 		if( in_array($errcode,$notice,true) ) return 'NOTICE';

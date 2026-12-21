@@ -64,6 +64,7 @@ class uploadModel {
 	);//安全类型
 	public $safe_size;//安全上传文件大小
 	public $file;
+	public $files = array();
 	
 	public function __construct($key,$save_name,$safe_size = 5242880) {
 		$this->files = $_FILES[$key];

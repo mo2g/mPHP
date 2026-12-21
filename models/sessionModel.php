@@ -72,10 +72,31 @@ class sessionModel {
 			}
 			mPHP::$swoole['response']->cookie($sessionName,$sessid,time() +$this->cookie_lifetime,$path);//SESSION_ID存入cookie
 		} else {
-
 			if( !isset($_SESSION) ) {
+				if( session_status() === PHP_SESSION_NONE ) {
+					// 会话 Cookie 安全属性：禁止 JS 读取、仅走 Cookie、HTTPS 下仅加密传输、SameSite 防跨站
+					$secure = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+						|| (isset($_SERVER['SERVER_PORT']) && (int)$_SERVER['SERVER_PORT'] === 443)
+						|| (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
+					ini_set('session.use_strict_mode', '1');
+					ini_set('session.use_only_cookies', '1');
+					ini_set('session.use_trans_sid', '0');
+					ini_set('session.cookie_httponly', '1');
+					ini_set('session.cookie_secure', $secure ? '1' : '0');
+					if( PHP_VERSION_ID >= 70300 ) {
+						session_set_cookie_params(array(
+							'lifetime' => 0,
+							'path' => $path,
+							'httponly' => true,
+							'secure' => $secure,
+							'samesite' => 'Lax',
+						));
+					} else {
+						session_set_cookie_params(0, $path, '', $secure, true);
+					}
+				}
                 session_name($sessionName);
-                if( isset($sessid) ) session_id($sessid);
+                if( is_string($sessid) && preg_match('/^[A-Za-z0-9,-]{22,128}$/', $sessid) ) session_id($sessid);
                 session_start();
             } 
 
@@ -84,7 +105,7 @@ class sessionModel {
 				$_SESSION['createtime'] = time();
 			} elseif($_SESSION['createtime'] + $this->time_session_id <= time() ) {
 				$_SESSION['createtime'] = time();
-				session_regenerate_id(true);
+				if( session_status() === PHP_SESSION_ACTIVE && !headers_sent() ) session_regenerate_id(true);
 			}
 		}
 	}

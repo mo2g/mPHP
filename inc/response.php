@@ -16,6 +16,7 @@ class Response
     public $headers = array();
     public $cookies = array();
     public $body    = '';
+    public $minify  = false;   // 静态发布时是否额外压缩 HTML（见 staticPagePublisher）
 
     public function setStatus($code)
     {
