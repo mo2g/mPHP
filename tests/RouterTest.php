@@ -11,12 +11,6 @@ class RouterTest extends TestCase
         router::$action = 'index';
         router::$path_info = '';
 
-        // Initialize cache table for router
-        if (router::$table === false) {
-            router::$table = new cache\cacheModel('file');
-            router::$table->in('router');
-        }
-
         // Reset GET params
         unset($_GET['c'], $_GET['a']);
     }

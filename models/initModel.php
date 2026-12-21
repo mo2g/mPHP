@@ -43,11 +43,6 @@ class initModel {
 			file_put_contents(TPL_C_PATH.'index.html','');
 			file_put_contents(TPL_C_PATH.'admin/index.html','');
 		}
-		if(!is_dir(STATIC_PATH.'merger') ) {
-			mkdir(STATIC_PATH.'merger',0755,true);
-			file_put_contents(STATIC_PATH.'index.html','');
-			file_put_contents(STATIC_PATH.'merger/index.html','');
-		}
 		foreach(mPHP::$CFG['main_dir'] as $dir) {
 			directoryModel::createDirs($dir['path'],$dir['totle']);
 		}

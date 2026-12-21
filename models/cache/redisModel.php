@@ -70,7 +70,7 @@ namespace cache {
 			if( !is_string($raw) ) return $raw;
 			$len = strlen(self::SER_PREFIX);
 			if( strncmp($raw, self::SER_PREFIX, $len) === 0 ) {
-				return @unserialize(substr($raw, $len));
+				return @unserialize(substr($raw, $len), array('allowed_classes' => false));
 			}
 			return $raw;
 		}

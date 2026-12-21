@@ -15,8 +15,8 @@ class indexController extends controller {
         self::$view->data['features'] = [
             'MVC Architecture',
             'Template Compilation',
-            'Multi-backend Caching (File / Redis / Memcached)',
-            'PDO & MySQLi Database Drivers',
+            'Redis Cache',
+            'PDO Database Driver',
             'URL Routing Engine',
             'Swoole HTTP/WebSocket Server',
             'Input Filtering & Security',

@@ -4,10 +4,7 @@
  *
  * 目标：把「写响应」从 PHP 全局函数里解耦出来，
  *  - FPM/CLI：最后统一 header() + echo
- *  - Swoole：写到 $response 对象
- *  - Webman：接入时只需要换一个 Emitter
- *
- * 业务代码不再直接调用 header()/setcookie()/exit。
+ *  - 业务代码不再直接调用 header()/setcookie()/exit。
  */
 
 class Response
@@ -76,23 +73,6 @@ class ResponseEmitter
 {
     public static function emit(Response $r)
     {
-        if (!empty(mPHP::$swoole) && is_object(mPHP::$swoole['response'])) {
-            $resp = mPHP::$swoole['response'];
-            $resp->status($r->status);
-            foreach ($r->headers as $key => $value) {
-                if (is_array($value)) {
-                    foreach ($value as $v) $resp->header($key, $v);
-                } else {
-                    $resp->header($key, $value);
-                }
-            }
-            foreach ($r->cookies as $c) {
-                $resp->cookie($c['name'], $c['value'], $c['expire'], $c['path'], $c['domain'], $c['secure'], $c['httponly']);
-            }
-            $resp->end($r->body);
-            return;
-        }
-
         if (!headers_sent()) {
             http_response_code($r->status);
             foreach ($r->headers as $key => $value) {

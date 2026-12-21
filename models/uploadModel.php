@@ -2,25 +2,17 @@
 /*
 作者:moyancheng
 创建时间:2013-05-13
-最后更新时间:2013-05-18
+最后更新时间:2026-12-21
 功能:文件上传
-用法1:
+用法:
 <form enctype="multipart/form-data" action="" method="post">
 <input name="file" type="file"><br>
 <input type="submit" name="submit" value="上传文件">
 </form>
-$save_name = array('/tmp/1.jpg');
-$file = new uploadModel('file',$save_name);
-
-用法2:
-<form enctype="multipart/form-data" action="" method="post">
-<input name="file[]" type="file"><br>
-<input name="file[]" type="file"><br>
-<input type="submit" name="submit" value="上传文件">
-</form>
-$save_name = array('/tmp/1.jpg','/tmp/2.jpg');
-$file = new uploadModel('file',$save_name);
-$file->save();
+$file = new uploadModel('file', '/tmp/1.jpg');
+$file->save();                       // 显式校验并保存
+if( $file->error() !== true ) { ... }
+多文件：name 使用 file[]，$save_name 传数组。
 */
 class uploadModel {
 	public $info = array();
@@ -53,6 +45,12 @@ class uploadModel {
 		//zip文件
 		'application/zip',
 		'application/x-zip-compressed',
+		//rar / 7z / txt（文章附件等场景）
+		'application/x-rar',
+		'application/x-rar-compressed',
+		'application/vnd.rar',
+		'application/x-7z-compressed',
+		'text/plain',
 		
 		'application/pdf',
 		'application/msword',// doc
@@ -62,21 +60,41 @@ class uploadModel {
 		'application/vnd.ms-powerpoint',//ppt
 		'application/vnd.openxmlformats-officedocument.presentationml.presentation',//pptx
 	);//安全类型
+	// 扩展名 => 允许的真实 MIME（office 系列本质为 zip，兼容 finfo 识别为 application/zip）
+	public $safe_ext = array(
+		'jpg'  => array('image/jpeg','image/pjpeg'),
+		'jpeg' => array('image/jpeg','image/pjpeg'),
+		'jpe'  => array('image/jpeg','image/jpe'),
+		'gif'  => array('image/gif'),
+		'png'  => array('image/png','image/x-png'),
+		'zip'  => array('application/zip','application/x-zip-compressed'),
+		'rar'  => array('application/x-rar','application/x-rar-compressed','application/vnd.rar'),
+		'7z'   => array('application/x-7z-compressed'),
+		'txt'  => array('text/plain'),
+		'pdf'  => array('application/pdf'),
+		'doc'  => array('application/msword'),
+		'docx' => array('application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/zip'),
+		'xls'  => array('application/vnd.ms-excel'),
+		'xlsx' => array('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/zip'),
+		'ppt'  => array('application/vnd.ms-powerpoint'),
+		'pptx' => array('application/vnd.openxmlformats-officedocument.presentationml.presentation','application/zip'),
+	);
 	public $safe_size;//安全上传文件大小
 	public $file;
 	public $files = array();
 	
 	public function __construct($key,$save_name,$safe_size = 5242880) {
-		$this->files = $_FILES[$key];
+		$this->files = isset($_FILES[$key]) && is_array($_FILES[$key]) ? $_FILES[$key] : array(
+			'name' => array(''), 'type' => array(''), 'tmp_name' => array(''), 'error' => array(4), 'size' => array(0),
+		);
 		if( !is_array($save_name) ) $this->save_name[] = $save_name;
 		else $this->save_name = $save_name;
 		$this->safe_size = $safe_size;
 		$this->getInfo();
-		$this->save();
 	}
 	
 	/*
-	获取上传文件信息
+	获取上传文件信息（name/type/tmp_name/error/size 统一归一化为数组）
 	*/
 	public function getInfo() {
 		$arrFiles = $this->files;
@@ -91,92 +109,45 @@ class uploadModel {
 		}
 		return $arrFiles;
 	}
+
+	private function fail($index, $code, $finfo = null) {
+		$this->error[$index] = $code;
+		if( $finfo ) finfo_close($finfo);
+		return false;
+	}
 	
 	/*
 	检测上传文件合法性
 	*/
 	public function check() {
-		if( ($error =  $this->error() ) !== true ) return $error;
+		$this->error = array();
 		$info = $this->info;
-		$safe_type = $this->safe_type;
-		$safe_size = $this->safe_size;
+		if( empty($info['name']) ) return $this->fail(0, 4);
 		$finfo = function_exists('finfo_open') ? finfo_open(FILEINFO_MIME_TYPE) : null;
-		
-		//上传错误码检测
-		if( is_array($info['error']) ) {
-			foreach($info['error'] as $key => $val) {
-				if( $val !== 0 ) {
-					$this->error[$key] = $val;
-					if( $finfo ) finfo_close($finfo);
-					return false;
-				}
-			}
-		}
 
-		//上传渠道检测
-		if( is_array($info['tmp_name']) ) {
-			foreach($info['tmp_name'] as $key => $val) {
-				if( !is_uploaded_file($val) ) {
-					$this->error[$key] = 100;
-					if( $finfo ) finfo_close($finfo);
-					return false;
-				}
-			}
-		} else {
-			if( !is_uploaded_file($info['tmp_name'][0]) ) {
-				$this->error[0] = 100;
-				if( $finfo ) finfo_close($finfo);
-				return false;
-			}
-		}
-		
-		//上传文件类型检测
-		if( is_array($info['type']) ) {
-			foreach($info['type'] as $key => $val) {
-				$detected = $finfo ? finfo_file($finfo, $info['tmp_name'][$key]) : $val;
-				if( !in_array($detected,$safe_type) ) {
-					$this->error[$key] = 101;
-					if( $finfo ) finfo_close($finfo);
-					return false;
-				}
-			}
-		} else {
-			$detected = $finfo ? finfo_file($finfo, $info['tmp_name'][0]) : $info['type'];
-			if( !in_array($detected,$safe_type) ) {
-				$this->error[0] = 101;
-				if( $finfo ) finfo_close($finfo);
-				return false;
-			}
-		}
-		
-		//上传文件大小检测
-		if( is_array($info['size']) ) {
-			foreach($info['size'] as $key => $val) {
-				if( $val == 0 ) {
-					$this->error[$key] = 5;
-					if( $finfo ) finfo_close($finfo);
-					return false;
-				}
-				if( $val > $safe_size ) {
-					$this->error[$key] = 102;
-					if( $finfo ) finfo_close($finfo);
-					return false;
-				}
-			}
-		} else {
-			if( $info['size'][0] == 0 ) {
-				$this->error[0] = 5;
-				if( $finfo ) finfo_close($finfo);
-				return false;
-			}
-			if( $info['size'][0] > $safe_size ) {
-				$this->error[0] = 102;
-				if( $finfo ) finfo_close($finfo);
-				return false;
+		foreach( $info['name'] as $i => $name ) {
+			//上传错误码检测
+			$err = isset($info['error'][$i]) ? (int)$info['error'][$i] : 4;
+			if( $err !== 0 ) return $this->fail($i, $err, $finfo);
+
+			//上传渠道检测
+			$tmp = isset($info['tmp_name'][$i]) ? $info['tmp_name'][$i] : '';
+			if( !is_uploaded_file($tmp) ) return $this->fail($i, 100, $finfo);
+
+			//上传文件大小检测
+			$size = isset($info['size'][$i]) ? (int)$info['size'][$i] : 0;
+			if( $size === 0 ) return $this->fail($i, 5, $finfo);
+			if( $size > $this->safe_size ) return $this->fail($i, 102, $finfo);
+
+			//上传文件类型检测：finfo 真实 MIME + 扩展名与 MIME 一致
+			$detected = $finfo ? finfo_file($finfo, $tmp) : (isset($info['type'][$i]) ? $info['type'][$i] : '');
+			if( !in_array($detected, $this->safe_type, true) ) return $this->fail($i, 101, $finfo);
+			$ext = strtolower(pathinfo((string)$name, PATHINFO_EXTENSION));
+			if( !isset($this->safe_ext[$ext]) || !in_array($detected, $this->safe_ext[$ext], true) ) {
+				return $this->fail($i, 101, $finfo);
 			}
 		}
 		if( $finfo ) finfo_close($finfo);
-		
 		return true;
 	}
 	
@@ -184,19 +155,13 @@ class uploadModel {
 	保存上传文件
 	*/
 	public function save() {
+		$this->error = array();
 		if( $this->check() ) {
-			$info = $this->info;
-			$save_name = $this->save_name;
-			if( is_array($info['tmp_name']) ) {
-				foreach($info['tmp_name'] as $key => $tmp_name) {
-					if( !move_uploaded_file($tmp_name,$save_name[$key]) ) {
-						$this->error[$key] = 103;
-						break;
-					}
-				}
-			} else {
-				if( !move_uploaded_file($info['tmp_name'][0],$save_name[0]) ) {
-					$this->error[0] = 103;
+			foreach( $this->info['tmp_name'] as $key => $tmp_name ) {
+				$target = isset($this->save_name[$key]) ? $this->save_name[$key] : '';
+				if( $target === '' || !move_uploaded_file($tmp_name, $target) ) {
+					$this->error[$key] = 103;
+					break;
 				}
 			}
 		}
@@ -220,7 +185,11 @@ class uploadModel {
 		$error = $this->error;
 		$error_msg = $this->error_msg;
 		foreach($error as $key => $val) {
-			if( $val !== 0 ) return "{$info['name'][$key]}:{$error_msg[$val]}";
+			if( $val !== 0 ) {
+				$name = isset($info['name'][$key]) ? $info['name'][$key] : '';
+				$msg = isset($error_msg[$val]) ? $error_msg[$val] : $error_msg[103];
+				return "{$name}:{$msg}";
+			}
 		}
 		return true;
 	}

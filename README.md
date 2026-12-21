@@ -8,8 +8,8 @@
   <a href="#features">Features</a> •
   <a href="#quick-start">Quick Start</a> •
   <a href="#architecture">Architecture</a> •
-  <a href="#benchmark">Benchmark</a> •
-  <a href="#swoole-support">Swoole</a> •
+  <a href="#caching">Caching</a> •
+  <a href="#testing">Testing</a> •
   <a href="#license">License</a> •
   <a href="./README_CN.md">中文文档</a>
 </p>
@@ -25,22 +25,23 @@ The framework emphasizes **simplicity**, **low coupling**, and **minimal overhea
 ## Features
 
 - 🏗️ **MVC Architecture** — Clean separation of Controllers, Services, DAOs, and Models
-- ⚡ **Swoole Support** — Built-in Swoole HTTP/WebSocket server with connection pooling for high-concurrency scenarios
 - 🔧 **Ultra-Low Coupling** — No forced naming conventions; easily extensible with third-party classes
-- 📦 **Built-in Components** — Template engine, routing, caching (File / Redis / Memcached), pagination, image processing, email, file uploads, and more
-- 🛡️ **Security** — Input filtering (XSS/injection protection), CSRF token generation, file-lock mechanism
-- 🚀 **Template Compilation** — Templates are compiled to PHP and cached, with automatic recompilation on change
+- 📦 **Built-in Components** — Template engine, routing, Redis cache, pagination, image processing, email, file uploads, and more
+- 🛡️ **Security** — Input filtering, CSRF token generation, strict session cookies, file-lock mechanism
+- 🚀 **Template Compilation** — Templates are compiled to PHP and cached atomically, with automatic recompilation on change
 - 📱 **Mobile Detection** — Built-in user-agent based mobile device detection
-- 🗄️ **Database** — PDO and MySQLi drivers with auto-reconnect and connection pooling
+- 🗄️ **Database** — PDO driver with explicit error handling, connection-loss retry for reads, and transactions
 - 📊 **Debug Mode** — Runtime performance stats including DB query counts and execution time
 
 ## Quick Start
 
 ### Requirements
 
-- PHP 7.0+ (PHP 8.x compatible)
-- MySQL 5.5+ (optional)
-- Swoole Extension (optional, for high-concurrency mode)
+- PHP 8.1+ (tested on PHP 8.3)
+- MySQL 5.7+ or SQLite (optional, via PDO)
+- PHP extensions: `pdo`, `pdo_mysql` or `pdo_sqlite`, `fileinfo`, optional `redis`, `gd`
+
+The framework targets standard PHP runtimes (PHP-FPM / CLI). Long-running Swoole/Webman adapters are not supported.
 
 ### 1. Create Your Entry Point
 
@@ -105,21 +106,19 @@ your-project/
 
 mPHP/                          # Framework core
 ├── mPHP.php                   # Core classes (router, view, controller, etc.)
-├── inc/functions.php           # Helper functions (C, U, M, S, D, P)
+├── inc/functions.php          # Helper functions (U, M, S, D, P)
+├── inc/exceptions.php         # HTTP exception classes
 ├── models/                    # Built-in model components
 │   ├── pdoModel.php           # PDO database driver
-│   ├── mysqliModel.php        # MySQLi database driver
-│   ├── sessionModel.php       # Session management (PHP-native & Swoole)
+│   ├── sessionModel.php       # Native PHP session wrapper
 │   ├── imageModel.php         # Image processing (GD & ImageMagick)
 │   ├── uploadModel.php        # File upload handling
 │   ├── emailModel.php         # SMTP email sending
 │   ├── pageModel.php          # Pagination
-│   ├── poolModel.php          # Connection pool (Swoole)
+│   ├── poolModel.php          # Per-request DB connection pool
 │   ├── lockModel.php          # File-lock mechanism
-│   └── cache/                 # Cache drivers
-│       ├── redisModel.php     # Redis cache & queue
-│       ├── memcachedModel.php # Memcached cache
-│       └── fileModel.php      # File-based cache
+│   └── cache/
+│       └── redisModel.php     # Redis cache & queue
 └── tpl/error.tpl.html         # Default error template
 ```
 
@@ -148,62 +147,21 @@ $CFG['router']['article'] = [
 | `M('model')` | Get singleton Model instance |
 | `S('service')` | Get singleton Service instance |
 | `D('dao')` | Get singleton DAO instance |
-| `C($file, $key)` | Read/write config file |
 | `U($url)` | Generate URL with routing rules |
 | `P($var)` | Debug output (print_r/var_dump) |
 
-## Benchmark
-
-Tested with Apache Bench (`ab`) on a single machine:
-
-### `ab -n 1000` (Sequential)
-
-| Mode | Req/sec |
-|------|---------|
-| Native PHP + FPM | 2,037 |
-| **mPHP + FPM** | **757** |
-| **mPHP + Swoole** | **2,940** |
-
-### `ab -c 100 -n 1000` (100 Concurrent)
-
-| Mode | Req/sec |
-|------|---------|
-| Native PHP + FPM | 4,125 |
-| **mPHP + FPM** | **1,282** |
-| **mPHP + Swoole** | **8,397** |
-
-> With Swoole, mPHP achieves **2x the throughput** of native PHP + FPM.
-
-## Swoole Support
-
-mPHP includes a built-in Swoole HTTP + WebSocket server:
-
-```bash
-php demos/swoole_server.php
-```
-
-Features:
-- HTTP request handling with Swoole coroutines
-- WebSocket support with session binding
-- Connection pooling for database
-- Reload workers without downtime: `sh reload_swoole_server_mPHP.sh`
-
 ## Caching
 
-mPHP provides a unified cache interface with multiple backends:
+Redis is the built-in cache backend:
 
 ```php
-$cache = new cache\cacheModel('redis');  // or 'file', 'memcached'
+$cache = M('cache\redis', mPHP::$CFG['redis']);
 $cache->set('key', 'value', 3600);
 $value = $cache->get('key');
 ```
 
-### Route-Level Caching
+HTTP/static page caching is the responsibility of the web server or application layer; the template engine only renders and does not maintain a separate page cache.
 
-```php
-// In controller — cache page output for 300 seconds
-self::$view->loadTpl('index', '', 300);
-```
 ## Testing
 
 mPHP includes a PHPUnit test suite:
@@ -213,7 +171,7 @@ composer install
 vendor/bin/phpunit
 ```
 
-Test coverage includes: input filtering (`safe` class), string utilities, directory operations, file caching, URL routing, and helper functions.
+Test coverage includes: template compilation and rendering, routing, request/response handling, PDO CRUD, safe input filtering, string utilities, directory operations, pagination, environment loading, SQL profiler, and helper functions. CI runs lint + tests on PHP 8.1 and 8.3.
 
 ## License
 

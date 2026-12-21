@@ -4,101 +4,6 @@ use PHPUnit\Framework\TestCase;
 
 class HelpersTest extends TestCase
 {
-    private $confDir;
-
-    protected function setUp(): void
-    {
-        $this->confDir = sys_get_temp_dir() . '/mphp_conf_test_' . uniqid() . '/';
-        mkdir($this->confDir, 0755, true);
-
-        // Define CONF_PATH for C() function if not already
-        if (!defined('CONF_PATH_TEST')) {
-            define('CONF_PATH_TEST', $this->confDir);
-        }
-    }
-
-    protected function tearDown(): void
-    {
-        $files = glob($this->confDir . '*');
-        if ($files) foreach ($files as $f) unlink($f);
-        if (is_dir($this->confDir)) rmdir($this->confDir);
-    }
-
-    /**
-     * Test C() reads config file
-     */
-    public function testCReadConfig()
-    {
-        $configFile = $this->confDir . 'test.config.php';
-        file_put_contents($configFile, "<?php\nreturn array('name' => 'mPHP', 'version' => '1.0');");
-
-        $result = C($configFile, 'name');
-        $this->assertEquals('mPHP', $result);
-    }
-
-    /**
-     * Test C() reads all config
-     */
-    public function testCReadAllConfig()
-    {
-        $configFile = $this->confDir . 'all.config.php';
-        file_put_contents($configFile, "<?php\nreturn array('a' => 1, 'b' => 2);");
-
-        $result = C($configFile);
-        $this->assertIsArray($result);
-        $this->assertEquals(1, $result['a']);
-        $this->assertEquals(2, $result['b']);
-    }
-
-    /**
-     * Test C() writes config value
-     */
-    public function testCWriteConfig()
-    {
-        $configFile = $this->confDir . 'write.config.php';
-        file_put_contents($configFile, "<?php\nreturn array('key' => 'old');");
-
-        C($configFile, 'key', 'new');
-        $result = C($configFile, 'key');
-        $this->assertEquals('new', $result);
-    }
-
-    /**
-     * Test C() handles dot-notation for nested arrays
-     */
-    public function testCDotNotation()
-    {
-        $configFile = $this->confDir . 'nested.config.php';
-        file_put_contents($configFile, "<?php\nreturn array('db' => array('host' => 'localhost', 'port' => 3306));");
-
-        $result = C($configFile, 'db.host');
-        $this->assertEquals('localhost', $result);
-
-        $result = C($configFile, 'db.port');
-        $this->assertEquals(3306, $result);
-    }
-
-    /**
-     * Test C() returns false for non-existent key
-     */
-    public function testCNonExistentKey()
-    {
-        $configFile = $this->confDir . 'miss.config.php';
-        file_put_contents($configFile, "<?php\nreturn array('a' => 1);");
-
-        $result = C($configFile, 'nonexistent');
-        $this->assertFalse($result);
-    }
-
-    /**
-     * Test C() returns false for non-existent file
-     */
-    public function testCNonExistentFile()
-    {
-        $result = C($this->confDir . 'no_such_file.config.php', 'key');
-        $this->assertFalse($result);
-    }
-
     /**
      * Test M() returns singleton model instances
      */
@@ -177,6 +82,7 @@ class HelpersTest extends TestCase
     {
         $html = '<div><!-- This is a comment -->content</div>';
         $result = mini_html($html);
+
         $this->assertStringNotContainsString('This is a comment', $result);
         $this->assertStringContainsString('content', $result);
     }

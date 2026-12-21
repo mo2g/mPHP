@@ -8,8 +8,8 @@
   <a href="#特性">特性</a> •
   <a href="#快速开始">快速开始</a> •
   <a href="#目录结构">目录结构</a> •
-  <a href="#性能测试">性能测试</a> •
-  <a href="#swoole-支持">Swoole</a> •
+  <a href="#缓存">缓存</a> •
+  <a href="#测试">测试</a> •
   <a href="#开源协议">开源协议</a> •
   <a href="./README.md">English</a>
 </p>
@@ -25,22 +25,23 @@
 ## 特性
 
 - 🏗️ **MVC 架构** — Controller、Service、DAO、Model 层次分明
-- ⚡ **Swoole 支持** — 内置 Swoole HTTP/WebSocket 服务器与连接池，满足高并发场景
 - 🔧 **超低耦合** — 不强制命名规范，轻松扩展第三方类
-- 📦 **内置组件** — 模板引擎、路由、缓存（File/Redis/Memcached）、分页、图片处理、邮件、文件上传等
-- 🛡️ **安全机制** — 输入过滤（XSS/注入防护）、CSRF 令牌、文件锁
-- 🚀 **模板编译** — 模板编译为 PHP 并缓存，修改后自动重编译
+- 📦 **内置组件** — 模板引擎、路由、Redis 缓存、分页、图片处理、邮件、文件上传等
+- 🛡️ **安全机制** — 输入过滤、CSRF 令牌、严格的会话 Cookie、文件锁
+- 🚀 **模板编译** — 模板编译为 PHP 并原子写入缓存，修改后自动重编译
 - 📱 **移动端检测** — 内置 User-Agent 移动设备识别
-- 🗄️ **数据库** — PDO 和 MySQLi 双驱动，支持自动重连和连接池
+- 🗄️ **数据库** — PDO 驱动，显式错误处理、读查询断线重连重试、事务支持
 - 📊 **调试模式** — 运行时性能统计，包括数据库查询次数和执行时间
 
 ## 快速开始
 
 ### 环境要求
 
-- PHP 7.0+（兼容 PHP 8.x）
-- MySQL 5.5+（可选）
-- Swoole 扩展（可选，用于高并发模式）
+- PHP 8.1+（已在 PHP 8.3 验证）
+- MySQL 5.7+ 或 SQLite（可选，通过 PDO）
+- PHP 扩展：`pdo`、`pdo_mysql` 或 `pdo_sqlite`、`fileinfo`，可选 `redis`、`gd`
+
+框架面向标准 PHP 运行时（PHP-FPM / CLI），不支持 Swoole/Webman 等常驻内存适配。
 
 ### 1. 创建入口文件
 
@@ -105,21 +106,19 @@ class indexController extends controller {
 
 mPHP/                          # 框架核心
 ├── mPHP.php                   # 核心类（router, view, controller 等）
-├── inc/functions.php          # 辅助函数（C, U, M, S, D, P）
+├── inc/functions.php          # 辅助函数（U, M, S, D, P）
+├── inc/exceptions.php         # HTTP 异常类
 ├── models/                    # 内置模型组件
 │   ├── pdoModel.php           # PDO 数据库驱动
-│   ├── mysqliModel.php        # MySQLi 数据库驱动
-│   ├── sessionModel.php       # Session 管理（原生 PHP 和 Swoole 双模式）
+│   ├── sessionModel.php       # 原生 PHP Session 封装
 │   ├── imageModel.php         # 图片处理（GD 和 ImageMagick）
 │   ├── uploadModel.php        # 文件上传
 │   ├── emailModel.php         # SMTP 邮件发送
 │   ├── pageModel.php          # 分页组件
-│   ├── poolModel.php          # 连接池（Swoole）
+│   ├── poolModel.php          # 请求级数据库连接池
 │   ├── lockModel.php          # 文件锁
-│   └── cache/                 # 缓存驱动
-│       ├── redisModel.php     # Redis 缓存与队列
-│       ├── memcachedModel.php # Memcached 缓存
-│       └── fileModel.php      # 文件缓存
+│   └── cache/
+│       └── redisModel.php     # Redis 缓存与队列
 └── tpl/error.tpl.html         # 默认错误模板
 ```
 
@@ -148,62 +147,20 @@ $CFG['router']['article'] = [
 | `M('model')` | 获取 Model 单例实例 |
 | `S('service')` | 获取 Service 单例实例 |
 | `D('dao')` | 获取 DAO 单例实例 |
-| `C($file, $key)` | 读取/写入配置文件 |
 | `U($url)` | 根据路由规则生成 URL |
 | `P($var)` | 调试输出（print_r/var_dump）|
 
-## 性能测试
-
-使用 Apache Bench (`ab`) 在单机上测试：
-
-### `ab -n 1000`（顺序请求）
-
-| 模式 | 请求/秒 |
-|------|---------|
-| 原生 PHP + FPM | 2,037 |
-| **mPHP + FPM** | **757** |
-| **mPHP + Swoole** | **2,940** |
-
-### `ab -c 100 -n 1000`（100 并发）
-
-| 模式 | 请求/秒 |
-|------|---------|
-| 原生 PHP + FPM | 4,125 |
-| **mPHP + FPM** | **1,282** |
-| **mPHP + Swoole** | **8,397** |
-
-> 借助 Swoole，mPHP 的吞吐量达到了原生 PHP + FPM 的 **2 倍**。
-
-## Swoole 支持
-
-mPHP 自带 Swoole HTTP + WebSocket 服务器：
-
-```bash
-php demos/swoole_server.php
-```
-
-功能特性：
-- 基于 Swoole 协程的 HTTP 请求处理
-- WebSocket 支持并绑定 Session
-- 数据库连接池
-- 平滑重启：`sh reload_swoole_server_mPHP.sh`
-
 ## 缓存
 
-mPHP 提供统一的缓存接口，支持多种后端：
+内置缓存后端为 Redis：
 
 ```php
-$cache = new cache\cacheModel('redis');  // 或 'file', 'memcached'
+$cache = M('cache\redis', mPHP::$CFG['redis']);
 $cache->set('key', 'value', 3600);
 $value = $cache->get('key');
 ```
 
-### 路由级缓存
-
-```php
-// 在控制器中 — 缓存页面输出 300 秒
-self::$view->loadTpl('index', '', 300);
-```
+HTTP 静态页缓存由 Web 服务器或应用层负责，模板引擎只负责渲染，不再维护独立的页面缓存。
 
 ## 测试
 
@@ -214,7 +171,7 @@ composer install
 vendor/bin/phpunit
 ```
 
-测试覆盖：输入过滤（`safe` 类）、字符串工具、目录操作、文件缓存、URL 路由、辅助函数。
+测试覆盖：模板编译与渲染、路由、请求/响应处理、PDO 增删改查、输入过滤（`safe` 类）、字符串工具、目录操作、分页、环境变量加载、SQL 探针、辅助函数。CI 在 PHP 8.1 与 8.3 上执行语法检查与测试。
 
 ## 开源协议
 

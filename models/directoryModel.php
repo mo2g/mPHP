@@ -111,33 +111,4 @@ class directoryModel {
 		}
 		return true;
 	}
-	
-	//创建缓存目录
-	public static function dirCache() {
-		mPHP::inc( MPHP_PATH.'inc/functions.php' );//加载常用函数集
-		if($arrDir = C('cache','html_cache_dir')) {
-			if(is_dir(CACHE_PATH.'html')) {
-				foreach($arrDir as $key => $value) {
-					$dir = CACHE_PATH.'html/'.$key.'/';
-					if(is_dir($dir)) {
-						$i = 0;
-						while($i < $value) {
-							if(!is_dir($dir.$i)) mkdir($dir.$i);
-							++$i;
-						}
-					} else {
-						mkdir($dir);
-						$i = 0;
-						while($i < $value) {
-							if(!is_dir($dir.$i)) mkdir($dir.$i);
-							++$i;
-						}
-					}
-				}
-			} else {
-				mkdir(CACHE_PATH.'html');
-				dirCache();
-			}
-		}
-	}
 }

@@ -9,7 +9,7 @@
  * 设计要点：
  *  - 关闭时只有一次布尔判断，无 microtime、无数组写入
  *  - fingerprint 归一化后聚合，同一模板出现多次可直接暴露 N+1
- *  - 每请求可 reset()，兼容 Swoole/Webman 常驻运行时
+ *  - 每请求可 reset()，适用于测试或常驻运行时
  */
 class sqlProfiler
 {

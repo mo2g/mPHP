@@ -36,6 +36,12 @@ foreach ([CACHE_PATH, CACHE_HTML_PATH, TPL_C_PATH, LOG_PATH, LIBS_PATH, TPL_PATH
 // Load Composer autoloader (which loads mPHP.php and model classes via classmap)
 require_once dirname(__DIR__) . '/vendor/autoload.php';
 
+// 框架内置异常类（HttpException / RedirectException 等）
+require_once MPHP_PATH . 'inc/exceptions.php';
+
+// 响应对象（Response / Application）
+require_once MPHP_PATH . 'inc/response.php';
+
 // Load helper functions and register in mPHP's include tracker to prevent double-loading
 $functionsPath = MPHP_PATH . 'inc/functions.php';
 require_once $functionsPath;

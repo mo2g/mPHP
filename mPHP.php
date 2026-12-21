@@ -57,10 +57,10 @@ defined('MODELS_MPHP') or define('MODELS_MPHP'			,MPHP_PATH.'models/');
 class mPHP {
 	public static $mPHP = false;
 	public static $CFG = false;
-	public static $swoole = false;
 	public static $debug = false;
 	public static $view = false;
 	public static $response = false;
+	public static $errorRenderer = null;
 	public static $exit = false;
 	public static $is_mobile = false;
 	public static $db = false;
@@ -73,25 +73,33 @@ class mPHP {
 	public static $request_id = false;
 	
 	private function __construct() {
+        require_once MPHP_PATH.'inc/exceptions.php';
         self::inc(MPHP_PATH.'inc/functions.php');
         self::inc(MPHP_PATH.'inc/response.php');
         if(!self::$response) self::$response = new Response();
         mError::register();
 		if(!self::$view) self::$view = new view();
 		if(!self::$CFG) self::$CFG = $GLOBALS['CFG'];
-		if(!self::$debug) self::$debug = isset(self::$CFG['debug']) ? self::$CFG['debug'] : true;
+		if(!self::$debug) self::$debug = isset(self::$CFG['debug']) ? (bool)self::$CFG['debug'] : false;
 		self::inc(MPHP_PATH.'inc/sqlProfiler.php');
 		sqlProfiler::boot(self::$CFG);
 		spl_autoload_register([__CLASS__,'autoLoader']);
-		router::init();
 	}
 	
 	public function run() {
 		safe::safeGPC();
-		$cache = router::run();
-		if( $cache ) return;
-		$controller	= isset($_GET['c']) ? "{$_GET['c']}Controller" : 'indexController';
-		$action		= isset($_GET['a']) ? "{$_GET['a']}Action"  : 'indexAction';
+		router::run();
+		$c = isset($_GET['c']) && is_string($_GET['c']) ? $_GET['c'] : '';
+		$a = isset($_GET['a']) && is_string($_GET['a']) ? $_GET['a'] : '';
+		// c/a 仅允许合法标识符，避免路径穿越或拼接出意外的类/方法名
+		if( $c !== '' && !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $c) ) {
+			throw new NotFoundException('控制器不存在');
+		}
+		if( $a !== '' && !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $a) ) {
+			throw new NotFoundException('Action 不存在');
+		}
+		$controller	= $c !== '' ? "{$c}Controller" : 'indexController';
+		$action		= $a !== '' ? "{$a}Action"  : 'indexAction';
 
 		if( method_exists($controller,$action) ) {
 			$controller = new $controller;
@@ -105,6 +113,9 @@ class mPHP {
 	功能：$obj = new newClass();	//自动加载特定的php文件，省去繁琐的include
 	*/
 	public static function autoLoader($className) {
+		if( !is_string($className) || !preg_match('/^[A-Za-z_][A-Za-z0-9_\\\\]*$/', $className) ) {
+			throw new HttpException(500, '非法的类名');
+		}
 		$file = strtr($className,array('\\' => '/')) . '.php';
 
 		if( substr($file,-14) == 'Controller.php' ) {
@@ -156,6 +167,14 @@ class mPHP {
 	}
 
 	/**
+	 * 注册应用层错误页渲染器：function($e) { ...; return true; }
+	 * 返回 false 或未注册时，框架输出内置降级页面
+	 */
+	public static function setErrorRenderer($renderer) {
+		self::$errorRenderer = $renderer;
+	}
+
+	/**
 	 * 把 HTTP 异常渲染成页面（由入口统一调用）
 	 */
 	public static function renderHttpException($e) {
@@ -164,13 +183,13 @@ class mPHP {
 			foreach($e->headers as $key => $value) self::header($key, $value);
 		}
 
-		if( !function_exists('render_error_page') ) {
-			$file = INDEX_PATH . 'libs/exts/function/plus.php';
-			if( is_file($file) ) include_once $file;
-		}
-		if( function_exists('render_error_page') ) {
-			render_error_page($e);
-			return;
+		if( self::$errorRenderer ) {
+			try {
+				$handled = call_user_func(self::$errorRenderer, $e);
+				if( $handled !== false ) return;
+			} catch( Throwable $ex ) {
+				// 渲染器自身异常时降级为内置页面，避免错误页递归失败
+			}
 		}
 
 		echo '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' . (int)$e->status . '</title></head>';
@@ -211,9 +230,7 @@ class mPHP {
 	}
 
 	/*
-	swoole中不允许使用exit，所以使用如下方式记录PHP是否执行过  _exit()
-	已经执行返回：true
-	没有执行返回：false
+	逻辑上结束当前请求：抛 StopException，由入口统一收尾响应
 	*/
 	public static function _exit($true = 0) {
 		self::$exit = true;
@@ -248,7 +265,7 @@ class mPHP {
 	}
 
 	/*
-	 * 请求级重置：常驻运行时（Swoole/Webman）在两次请求之间调用
+	 * 请求级重置：测试或常驻运行时在两次请求之间调用
 	 */
 	public static function reset() {
 		self::$view = new view();
@@ -280,11 +297,7 @@ class mPHP {
 			$rid = substr($rid, 0, 64);
 		}
 		if( $rid === '' ) {
-			if( function_exists('random_bytes') ) {
-				$rid = bin2hex(random_bytes(8));
-			} else {
-				$rid = substr(md5(uniqid((string)mt_rand(), true)),0,16);
-			}
+			$rid = bin2hex(random_bytes(8));
 		}
 		self::$request_id = $rid;
 		return self::$request_id;
@@ -363,24 +376,11 @@ class router {
 	public static $controller = 'index';
 	public static $action = 'index';
 	public static $path_info = '';
-	public static $table = false;
-
-	public static function init() {
-		// 路由表已废弃：nginx 负责静态文件，控制器负责路由，无需再维护索引
-	}
 
 	public static function run() {
-		$cache = self::path_info();
-
-		if( $cache === -1 ) {
-		} else if( $cache === 0 ) {
-			return true;//已缓存
-		} else if( $cache === 1 ) {
-		} else if( $cache === 2 ) {
-		} else if( $cache === 3 ) {
-		}
-		// $_REQUEST = array_merge($_GET, $_REQUEST);
-		return false;//未缓存
+		// 解析 URL 到 $_GET；路由表已废弃，nginx 负责静态文件，控制器负责路由
+		self::path_info();
+		return false;
 	}
 
 	public static function path_info() {
@@ -575,6 +575,11 @@ class view {
 	*/
 	public function _include($tpl) {
 		$__t0 = microtime(true);
+		if( !is_string($tpl) || !preg_match('#^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$#', $tpl) ) {
+			mPHP::log('WARNING', "非法的模版名：{$tpl}");
+			echo '模版文件不存在：' . htmlspecialchars((string)$tpl, ENT_QUOTES, 'UTF-8');
+			return;
+		}
 		$tpl_file = TPL_PATH."{$tpl}.tpl.html";
 		if( !is_file($tpl_file) ) $tpl_file = TPL_MPHP_PATH."{$tpl}.tpl.html";
 		if( !is_file($tpl_file) ) {
@@ -651,12 +656,7 @@ class safe {
 		$max = strlen($string) - 1;
 		$i = 5;
 		while($i) {
-			if( function_exists('random_int') ) {
-				$index = random_int(0, $max);
-			} else {
-				$index = mt_rand(0, $max);
-			}
-			$strKey .= $string[$index];
+			$strKey .= $string[random_int(0, $max)];
 			--$i;
 		}
 		return $strKey;
@@ -664,10 +664,7 @@ class safe {
 	
 	//生成令牌
 	public static function getToken() {
-		if( function_exists('random_bytes') ) {
-			return md5(random_bytes(32));
-		}
-		return md5(uniqid((string)mt_rand(), true));
+		return md5(random_bytes(32));
 	}
 
 	//常量时间比较令牌：任一方为空或非字符串均视为不匹配

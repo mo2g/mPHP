@@ -8,10 +8,7 @@
 */
 class httpModel {
 	public static function status($http_status_code) {
-		if( mPHP::$swoole ) {
-			mPHP::$swoole['response']->status($http_status_code);
-		} else {
-			static $_status = array(
+		static $_status = array(
 				// Informational 1xx
 				100 => 'Continue',
 				101 => 'Switching Protocols',
@@ -63,6 +60,5 @@ class httpModel {
 			if(isset($_status[$http_status_code])) {
 				header("HTTP/1.1 {$http_status_code} {$_status[$http_status_code]}");
 			}
-		}
 	}
 }
