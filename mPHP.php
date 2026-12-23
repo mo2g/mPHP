@@ -278,11 +278,6 @@ class mPHP {
 		if( class_exists('sqlProfiler', false) ) sqlProfiler::reset();
 	}
 	
-	public static function initSite() {
-		initModel::initMainDir();
-		initModel::initDb();
-	}
-
 	public static function requestId() {
 		if( self::$request_id !== false ) return self::$request_id;
 
