@@ -27,6 +27,9 @@
       "models/"
     ]
   },
+  "bin": [
+    "bin/mphp-init"
+  ],
   "homepage": "https://github.com/mo2g/mPHP",
   "keywords": [
     "php",

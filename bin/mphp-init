@@ -1,0 +1,76 @@
+#!/usr/bin/env php
+<?php
+/*
+功能：初始化 mPHP 项目目录骨架（幂等，可重复执行，只创建缺失目录，不改动已有文件）
+
+用法：
+  php mPHP/bin/mphp-init [--root=项目根目录] [--web=公开目录] [--dir=额外目录 ...]
+
+默认创建：libs/controllers、models、services、daos、tpl 与 cache、cache/html、cache/tpl_c、logs
+应用自定义目录可在 $CFG['init_dirs'] 中声明（相对 INDEX_PATH），并由应用 CLI 调用 initModel::initDirs()
+*/
+if( PHP_SAPI !== 'cli' ) {
+	fwrite(STDERR, "仅支持命令行执行\n");
+	exit(1);
+}
+
+$usage = "用法：php bin/mphp-init [--root=项目根目录] [--web=公开目录] [--dir=额外目录 ...]\n";
+$args = array_slice($argv, 1);
+$root = getcwd();
+$web = null;
+$extra = array();
+
+for( $i = 0; $i < count($args); $i++ ) {
+	$arg = $args[$i];
+	if( $arg === '-h' || $arg === '--help' ) {
+		echo $usage;
+		exit(0);
+	}
+	if( strpos($arg, '--root=') === 0 ) { $root = substr($arg, 7); continue; }
+	if( strpos($arg, '--web=') === 0 ) { $web = substr($arg, 6); continue; }
+	if( strpos($arg, '--dir=') === 0 ) { $extra[] = substr($arg, 6); continue; }
+	if( ($arg === '--root' || $arg === '--web' || $arg === '--dir') && isset($args[$i + 1]) ) {
+		$val = $args[++$i];
+		if( $arg === '--root' ) $root = $val;
+		elseif( $arg === '--web' ) $web = $val;
+		else $extra[] = $val;
+		continue;
+	}
+	fwrite(STDERR, "未知参数：{$arg}\n" . $usage);
+	exit(1);
+}
+
+$rootReal = realpath($root);
+if( $rootReal === false || !is_dir($rootReal) ) {
+	fwrite(STDERR, "项目目录不存在：{$root}\n");
+	exit(1);
+}
+$root = rtrim(str_replace('\\', '/', $rootReal), '/') . '/';
+
+if( $web === null ) {
+	if( is_dir($root . 'public') ) $web = $root . 'public/';
+	elseif( is_dir($root . 'web') ) $web = $root . 'web/';
+	else $web = $root . 'public/';
+} else {
+	$web = str_replace('\\', '/', trim($web));
+	if( $web === '' || ($web[0] !== '/' && !preg_match('#^[A-Za-z]:/#', $web)) ) {
+		$web = $root . ltrim($web, '/');
+	}
+	$web = rtrim($web, '/') . '/';
+}
+
+define('INIT_MPHP', 'mphp-init');
+define('INDEX_PATH', $root);
+define('WEB_PATH', $web);
+require dirname(__DIR__) . '/mPHP.php';
+require dirname(__DIR__) . '/models/initModel.php';
+
+$dirs = initModel::dirs($extra);
+try {
+	$created = initModel::initDirs($dirs);
+} catch( RuntimeException $e ) {
+	fwrite(STDERR, $e->getMessage() . "\n");
+	exit(1);
+}
+foreach( $created as $dir ) echo "created  {$dir}\n";
+echo 'ready    ' . count($dirs) . ' 个目录' . ($created ? '（新建 ' . count($created) . ' 个）' : '（均已存在）') . "\n";

@@ -58,7 +58,20 @@ $mPHP = mPHP::init();
 $mPHP->run();
 ```
 
-### 2. Create a Controller
+### 2. Initialize Project Directories
+
+After creating or cloning a project, run the idempotent initializer once (it only creates missing directories and can be re-run safely):
+
+```bash
+php ../mPHP/bin/mphp-init --root=.   # framework alongside the project
+vendor/bin/mphp-init --root=.        # installed via Composer
+```
+
+It creates the standard `libs/` skeleton (`controllers`, `models`, `services`, `daos`, `tpl`) and writable directories (`cache`, `cache/html`, `cache/tpl_c`, `logs`). The public directory is auto-detected (`public/` or `web/`) and can be overridden with `--web=`. Pass repeated `--dir=` options for extra writable directories, or declare `$CFG['init_dirs']` (relative to `INDEX_PATH`) and call `initModel::initDirs()` from your own CLI entry.
+
+`initModel::initDb()` remains available for schema bootstrap (`libs/initdata/tables.sql`). Because it drops and recreates tables, it is CLI-only.
+
+### 3. Create a Controller
 
 ```php
 <?php
@@ -71,7 +84,7 @@ class indexController extends controller {
 }
 ```
 
-### 3. Create a Template
+### 4. Create a Template
 
 ```html
 <!-- libs/tpl/index.tpl.html -->
@@ -117,6 +130,7 @@ mPHP/                          # Framework core
 │   ├── pageModel.php          # Pagination
 │   ├── poolModel.php          # Per-request DB connection pool
 │   ├── lockModel.php          # File-lock mechanism
+│   ├── initModel.php          # Directory / schema initializer
 │   └── cache/
 │       └── redisModel.php     # Redis cache & queue
 └── tpl/error.tpl.html         # Default error template

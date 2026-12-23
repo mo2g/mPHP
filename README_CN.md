@@ -58,7 +58,20 @@ $mPHP = mPHP::init();
 $mPHP->run();
 ```
 
-### 2. 创建控制器
+### 2. 初始化项目目录
+
+克隆或新建项目后，执行一次幂等的初始化命令（只创建缺失目录，可重复执行）：
+
+```bash
+php ../mPHP/bin/mphp-init --root=.   # 框架与项目同级时
+vendor/bin/mphp-init --root=.        # 通过 Composer 安装时
+```
+
+命令会创建标准 `libs/` 骨架（`controllers`、`models`、`services`、`daos`、`tpl`）与可写目录（`cache`、`cache/html`、`cache/tpl_c`、`logs`）；公开目录会自动识别 `public/` 或 `web/`，也可用 `--web=` 指定。额外的可写目录可用重复的 `--dir=` 传入，或在应用配置中声明 `$CFG['init_dirs']`（相对 `INDEX_PATH`）后由应用 CLI 调用 `initModel::initDirs()`。
+
+`initModel::initDb()` 仍保留用于建库建表（`libs/initdata/tables.sql`），由于会 DROP 并重建表，仅允许 CLI 显式调用。
+
+### 3. 创建控制器
 
 ```php
 <?php
@@ -71,7 +84,7 @@ class indexController extends controller {
 }
 ```
 
-### 3. 创建模板
+### 4. 创建模板
 
 ```html
 <!-- libs/tpl/index.tpl.html -->
@@ -117,6 +130,7 @@ mPHP/                          # 框架核心
 │   ├── pageModel.php          # 分页组件
 │   ├── poolModel.php          # 请求级数据库连接池
 │   ├── lockModel.php          # 文件锁
+│   ├── initModel.php          # 目录 / 数据库初始化
 │   └── cache/
 │       └── redisModel.php     # Redis 缓存与队列
 └── tpl/error.tpl.html         # 默认错误模板
